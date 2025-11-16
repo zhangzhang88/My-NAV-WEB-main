@@ -1,0 +1,39 @@
+---
+description: 
+globs: 
+alwaysApply: false
+---
+# Supabase Client Roles and Security
+
+## Client Role Types
+
+This project uses three different Supabase client roles:
+
+1. **Anonymous Role** ([client.ts](mdc:utils/supabase/client.ts))
+   - Uses `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+   - Accessible on client-side
+   - Subject to Row Level Security (RLS) policies
+   - Limited to public data and user's own data
+
+2. **Server Role** ([server.ts](mdc:utils/supabase/server.ts))
+   - Uses `NEXT_PUBLIC_SUPABASE_ANON_KEY` with cookie-based auth
+   - Server-side only, with user context
+   - Subject to RLS policies
+   - Accesses data based on authenticated user
+
+3. **Service Role** ([admin.ts](mdc:utils/supabase/admin.ts))
+   - Uses `SUPABASE_SERVICE_KEY`
+   - Server-side only, never exposed to client
+   - Bypasses RLS policies
+   - Full database access
+
+## Security Guidelines
+
+- Never expose the `SUPABASE_SERVICE_KEY` to the client
+- Always use the appropriate client for the context:
+  - Browser components → browser client
+  - Server components → server client
+  - Admin operations → admin client
+- Service role access should be limited to necessary operations only
+- Add RLS policies in Supabase for all tables to secure data
+- Validate user permissions in server code before using service role operations

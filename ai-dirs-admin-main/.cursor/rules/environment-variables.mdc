@@ -1,0 +1,34 @@
+---
+description: 
+globs: 
+alwaysApply: false
+---
+# Environment Variables
+
+This project relies on specific environment variables for Supabase configuration:
+
+## Required Variables
+
+1. **`NEXT_PUBLIC_SUPABASE_URL`**
+   - The URL of your Supabase instance
+   - Used in all client types ([client.ts](mdc:utils/supabase/client.ts), [server.ts](mdc:utils/supabase/server.ts), [admin.ts](mdc:utils/supabase/admin.ts))
+   - Safe to expose to client-side
+
+2. **`NEXT_PUBLIC_SUPABASE_ANON_KEY`**
+   - Anonymous/public API key
+   - Used in browser and server clients
+   - Subject to RLS policies
+   - Safe to expose to client-side
+
+3. **`SUPABASE_SERVICE_KEY`**
+   - Service role key with admin privileges
+   - Used only in [admin.ts](mdc:utils/supabase/admin.ts)
+   - **MUST NEVER** be exposed to client-side
+   - Should be kept as a server-side environment variable
+
+## Environment Management
+
+- Environment variables are validated in [check-env-vars.ts](mdc:utils/supabase/check-env-vars.ts)
+- Local development should use `.env.local`
+- Production deployments should set these securely in the hosting platform
+- Service key should be restricted to server-only contexts

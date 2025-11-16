@@ -1,0 +1,27 @@
+---
+description: 
+globs: 
+alwaysApply: false
+---
+# Supabase Integration
+
+This project uses Supabase for backend data storage and authentication. The integration is organized into several utility files in the `utils/supabase` directory.
+
+## Client Types
+
+- **Browser Client**: [client.ts](mdc:utils/supabase/client.ts) - For client-side usage with anonymous key
+- **Server Client**: [server.ts](mdc:utils/supabase/server.ts) - For server components with cookie-based auth
+- **Admin Client**: [admin.ts](mdc:utils/supabase/admin.ts) - For server-side operations that bypass RLS using the service role key
+
+## Key Concepts
+
+- The admin client uses the `SUPABASE_SERVICE_KEY` environment variable and should only be used server-side
+- Environment variables are checked in [check-env-vars.ts](mdc:utils/supabase/check-env-vars.ts)
+- Middleware handling for authentication is in [middleware.ts](mdc:utils/supabase/middleware.ts)
+
+## Usage Guidelines
+
+1. Use the browser client for client-side components
+2. Use the server client for server components that need user context
+3. Use the admin client ONLY for server-side operations that require bypassing Row Level Security policies
+4. The admin client should never be exposed to the client-side

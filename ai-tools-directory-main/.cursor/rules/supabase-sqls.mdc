@@ -1,0 +1,223 @@
+---
+description: 相关数据库操作时需要查看该rules
+globs: 
+alwaysApply: false
+---
+
+# AI工具集数据库设计方案
+
+## 概述
+
+本文档详细说明了AI工具集平台的简化数据库设计方案。该设计包含三个主要表：
+1. `categories` - 存储首页左侧分类信息
+2. `ai_tools` - 存储已审核通过的AI工具信息
+3. `tool_submissions` - 存储用户提交的工具记录（待审核）
+
+## 表结构设计
+
+### 1. Categories 分类表
+
+存储工具分类信息，用于首页左侧分类导航。
+
+#### 表结构
+
+| 字段名 | 类型 | 约束 | 描述 |
+|--------|------|------|------|
+| id | UUID | PRIMARY KEY | 分类唯一标识符 |
+| name | VARCHAR(100) | NOT NULL | 分类名称 |
+| icon | VARCHAR(255) | NOT NULL | 分类图标代码 |
+| created_at | TIMESTAMP | NOT NULL, DEFAULT NOW() | 创建时间 |
+
+#### 索引
+- PRIMARY KEY (`id`)
+
+### 2. AI Tools 工具表
+
+存储已审核通过的AI工具信息。
+
+#### 表结构
+
+| 字段名 | 类型 | 约束 | 描述 |
+|--------|------|------|------|
+| id | UUID | PRIMARY KEY | 工具唯一标识符 |
+| name | VARCHAR(200) | NOT NULL | 工具名称 |
+| slug | VARCHAR(200) | NOT NULL, UNIQUE | 工具URL友好标识 |
+| description | TEXT | NOT NULL | 工具简短描述 |
+| full_description | TEXT | | 工具详细描述 |
+| website_url | VARCHAR(255) | | 工具官网URL |
+| image_url | VARCHAR(255) | | 工具图片URL |
+| category_id | UUID | NOT NULL, REFERENCES categories(id) | 所属分类ID |
+| created_at | TIMESTAMP | NOT NULL, DEFAULT NOW() | 创建时间 |
+| updated_at | TIMESTAMP | NOT NULL, DEFAULT NOW() | 更新时间 |
+| user_id | UUID | REFERENCES auth.users(id) | 提交者ID（如果适用） |
+| is_approved | BOOLEAN | NOT NULL, DEFAULT true | 是否已审核通过 |
+
+#### 索引
+- PRIMARY KEY (`id`)
+- UNIQUE (`slug`)
+- INDEX (`category_id`)
+- INDEX (`user_id`)
+
+### 3. Tool Submissions 工具提交记录表
+
+存储用户提交的工具记录，待管理员审核。
+
+#### 表结构
+
+| 字段名 | 类型 | 约束 | 描述 |
+|--------|------|------|------|
+| id | UUID | PRIMARY KEY | 提交记录唯一标识符 |
+| name | VARCHAR(200) | NOT NULL | 工具名称 |
+| description | TEXT | NOT NULL | 工具简短描述 |
+| full_description | TEXT | | 工具详细描述 |
+| website_url | VARCHAR(255) | NOT NULL | 工具官网URL |
+| image_url | VARCHAR(255) | | 工具图片URL |
+| category_id | UUID | NOT NULL, REFERENCES categories(id) | 所属分类ID |
+| user_id | UUID | NOT NULL, REFERENCES auth.users(id) | 提交者ID |
+| status | VARCHAR(20) | NOT NULL, DEFAULT 'pending' | 状态（pending、approved、rejected） |
+| admin_comments | TEXT | | 管理员审核意见 |
+| created_at | TIMESTAMP | NOT NULL, DEFAULT NOW() | 创建时间 |
+| updated_at | TIMESTAMP | NOT NULL, DEFAULT NOW() | 更新时间 |
+| processed_at | TIMESTAMP | | 处理时间 |
+| ai_tool_id | UUID | REFERENCES ai_tools(id) | 关联的已审核工具ID（如果已通过审核） |
+
+#### 索引
+- PRIMARY KEY (`id`)
+- INDEX (`user_id`)
+- INDEX (`status`)
+- INDEX (`category_id`)
+- INDEX (`created_at`)
+
+## 关系图
+
+```
+categories
+    ^
+    |
+    |  (一对多)
+    |
+ai_tools ----(一对一)----> tool_submissions
+    ^
+    |
+    |  (一对多)
+    |
+auth.users
+```
+
+## SQL 创建语句
+
+### 创建 Categories 表
+
+```sql
+CREATE TABLE categories (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    name VARCHAR(100) NOT NULL,
+    icon VARCHAR(255) NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+```
+
+### 创建 AI Tools 表
+
+```sql
+CREATE TABLE ai_tools (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    name VARCHAR(200) NOT NULL,
+    slug VARCHAR(200) NOT NULL UNIQUE,
+    description TEXT NOT NULL,
+    full_description TEXT,
+    website_url VARCHAR(255),
+    image_url VARCHAR(255),
+    category_id UUID NOT NULL REFERENCES categories(id),
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    user_id UUID REFERENCES auth.users(id),
+    is_approved BOOLEAN NOT NULL DEFAULT true
+);
+
+CREATE INDEX idx_ai_tools_category_id ON ai_tools(category_id);
+CREATE INDEX idx_ai_tools_user_id ON ai_tools(user_id);
+```
+
+### 创建 Tool Submissions 表
+
+```sql
+CREATE TABLE tool_submissions (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    name VARCHAR(200) NOT NULL,
+    description TEXT NOT NULL,
+    full_description TEXT,
+    website_url VARCHAR(255) NOT NULL,
+    image_url VARCHAR(255),
+    category_id UUID NOT NULL REFERENCES categories(id),
+    user_id UUID NOT NULL REFERENCES auth.users(id),
+    status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    admin_comments TEXT,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    processed_at TIMESTAMP,
+    ai_tool_id UUID REFERENCES ai_tools(id)
+);
+
+CREATE INDEX idx_tool_submissions_user_id ON tool_submissions(user_id);
+CREATE INDEX idx_tool_submissions_status ON tool_submissions(status);
+CREATE INDEX idx_tool_submissions_category_id ON tool_submissions(category_id);
+CREATE INDEX idx_tool_submissions_created_at ON tool_submissions(created_at);
+```
+
+## 数据流程
+
+1. **用户提交工具**：
+   - 用户提交工具信息，记录存入 `tool_submissions` 表
+   - 状态设为 "pending"
+
+2. **管理员审核**：
+   - 管理员审核提交的工具
+   - 根据审核结果更新 `tool_submissions` 表中的状态
+
+3. **审核通过后**：
+   - 系统将 `tool_submissions` 中的数据转移到 `ai_tools` 表
+   - 更新 `tool_submissions` 表中的 `ai_tool_id` 字段，建立对应关系
+   - 更新 `tool_submissions` 表中的 `processed_at` 字段
+
+4. **用户浏览**：
+   - 用户可以按分类浏览 `ai_tools` 表中的工具
+
+## 权限控制
+
+使用 Supabase 的 Row Level Security (RLS) 策略控制表访问权限：
+
+```sql
+-- 分类表所有人可读，只有管理员可写
+ALTER TABLE categories ENABLE ROW LEVEL SECURITY;
+
+-- 查看策略
+CREATE POLICY "任何人可查看分类" 
+ON categories FOR SELECT 
+USING (true);
+
+-- AI工具表所有人可读，只有管理员可写
+ALTER TABLE ai_tools ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "任何人可查看AI工具" 
+ON ai_tools FOR SELECT 
+USING (true)
+
+-- 工具提交表用户可查看自己的提交，管理员可查看所有
+ALTER TABLE tool_submissions ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "用户可查看自己的提交" 
+ON tool_submissions FOR SELECT 
+USING (auth.uid() = user_id);
+
+
+CREATE POLICY "用户可创建提交" 
+ON tool_submissions FOR INSERT 
+WITH CHECK (auth.uid() = user_id);
+```
+
+## 备注
+
+1. 此设计使用 Supabase 的认证系统（`auth.users`）
+2. 使用 UUID 作为主键以避免暴露记录数量和便于数据迁移
+3. 该设计专注于核心功能，移除了与基本需求无关的字段

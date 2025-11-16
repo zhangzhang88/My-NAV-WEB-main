@@ -1,0 +1,285 @@
+---
+description: 需要设计suapbase storgae存储时查看该rule
+globs: 
+alwaysApply: false
+---
+
+# Supabase 存储桶设计方案
+
+## 概述
+
+本文档详细说明了AI工具集平台的文件存储设计方案。我们将使用Supabase Storage来存储三类媒体文件：
+1. 分类图标
+2. 工具logo
+3. 工具预览图
+
+## 存储桶结构
+
+我们将创建3个独立的存储桶，分别用于存储不同类型的媒体文件：
+
+1. `category-icons` - 存储侧边栏分类的图标
+2. `tool-logos` - 存储AI工具的logo
+3. `tool-previews` - 存储AI工具的预览图
+
+## 存储桶配置详情
+
+### 1. Category Icons (`category-icons`)
+
+- **用途**: 存储分类的图标图片
+- **访问权限**: 公开可读，仅管理员可写
+- **文件类型限制**: 仅图片文件（jpg, jpeg, png, svg, webp）
+- **文件大小限制**: 最大1MB
+- **命名规则**: `{category_id}.{extension}`
+
+### 2. Tool Logos (`tool-logos`)
+
+- **用途**: 存储工具的logo图片
+- **访问权限**: 公开可读，认证用户可上传，仅所有者和管理员可修改
+- **文件类型限制**: 仅图片文件（jpg, jpeg, png, svg, webp）
+- **文件大小限制**: 最大2MB
+- **命名规则**: `{tool_id}.{extension}`
+
+### 3. Tool Previews (`tool-previews`)
+
+- **用途**: 存储工具的预览图片/截图
+- **访问权限**: 公开可读，认证用户可上传，仅所有者和管理员可修改
+- **文件类型限制**: 仅图片文件（jpg, jpeg, png, webp）
+- **文件大小限制**: 最大5MB
+- **命名规则**: `{tool_id}/{timestamp}_{index}.{extension}`（允许多张预览图）
+
+## 创建存储桶SQL命令
+
+使用Supabase SQL编辑器或API，执行以下SQL命令创建存储桶：
+
+```sql
+-- 确保启用storage扩展
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+-- 创建分类图标存储桶
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('category-icons', 'Category Icons', true);
+
+-- 创建工具logo存储桶
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('tool-logos', 'Tool Logos', true);
+
+-- 创建工具预览图存储桶
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('tool-previews', 'Tool Previews', true);
+```
+
+## 存储桶安全策略
+
+配置存储桶的安全策略，确保适当的访问权限：
+
+```sql
+-- 分类图标存储桶 - 公开可读，仅管理员可写
+CREATE POLICY "分类图标公开可读" ON storage.objects
+FOR SELECT USING (bucket_id = 'category-icons');
+
+CREATE POLICY "管理员可上传分类图标" ON storage.objects
+FOR INSERT WITH CHECK (
+    bucket_id = 'category-icons' AND 
+    auth.uid() IN (SELECT user_id FROM admin_users)
+);
+
+CREATE POLICY "管理员可更新分类图标" ON storage.objects
+FOR UPDATE USING (
+    bucket_id = 'category-icons' AND 
+    auth.uid() IN (SELECT user_id FROM admin_users)
+);
+
+CREATE POLICY "管理员可删除分类图标" ON storage.objects
+FOR DELETE USING (
+    bucket_id = 'category-icons' AND 
+    auth.uid() IN (SELECT user_id FROM admin_users)
+);
+
+-- 工具logo存储桶 - 公开可读，认证用户可上传，仅所有者和管理员可修改
+CREATE POLICY "工具logo公开可读" ON storage.objects
+FOR SELECT USING (bucket_id = 'tool-logos');
+
+CREATE POLICY "认证用户可上传工具logo" ON storage.objects
+FOR INSERT WITH CHECK (
+    bucket_id = 'tool-logos' AND 
+    auth.uid() IS NOT NULL
+);
+
+CREATE POLICY "所有者和管理员可更新工具logo" ON storage.objects
+FOR UPDATE USING (
+    bucket_id = 'tool-logos' AND 
+    (auth.uid() = owner OR auth.uid() IN (SELECT user_id FROM admin_users))
+);
+
+CREATE POLICY "所有者和管理员可删除工具logo" ON storage.objects
+FOR DELETE USING (
+    bucket_id = 'tool-logos' AND 
+    (auth.uid() = owner OR auth.uid() IN (SELECT user_id FROM admin_users))
+);
+
+-- 工具预览图存储桶 - 公开可读，认证用户可上传，仅所有者和管理员可修改
+CREATE POLICY "工具预览图公开可读" ON storage.objects
+FOR SELECT USING (bucket_id = 'tool-previews');
+
+CREATE POLICY "认证用户可上传工具预览图" ON storage.objects
+FOR INSERT WITH CHECK (
+    bucket_id = 'tool-previews' AND 
+    auth.uid() IS NOT NULL
+);
+
+CREATE POLICY "所有者和管理员可更新工具预览图" ON storage.objects
+FOR UPDATE USING (
+    bucket_id = 'tool-previews' AND 
+    (auth.uid() = owner OR auth.uid() IN (SELECT user_id FROM admin_users))
+);
+
+CREATE POLICY "所有者和管理员可删除工具预览图" ON storage.objects
+FOR DELETE USING (
+    bucket_id = 'tool-previews' AND 
+    (auth.uid() = owner OR auth.uid() IN (SELECT user_id FROM admin_users))
+);
+```
+
+## 文件类型限制配置
+
+配置存储桶的文件类型限制：
+
+```sql
+-- 为分类图标存储桶设置文件类型限制
+UPDATE storage.buckets
+SET file_size_limit = 1000000, -- 1MB
+    allowed_mime_types = ARRAY['image/jpeg', 'image/png', 'image/svg+xml', 'image/webp']
+WHERE id = 'category-icons';
+
+-- 为工具logo存储桶设置文件类型限制
+UPDATE storage.buckets
+SET file_size_limit = 2000000, -- 2MB
+    allowed_mime_types = ARRAY['image/jpeg', 'image/png', 'image/svg+xml', 'image/webp']
+WHERE id = 'tool-logos';
+
+-- 为工具预览图存储桶设置文件类型限制
+UPDATE storage.buckets
+SET file_size_limit = 5000000, -- 5MB
+    allowed_mime_types = ARRAY['image/jpeg', 'image/png', 'image/webp']
+WHERE id = 'tool-previews';
+```
+
+## 存储桶使用指南
+
+### 上传文件
+
+在前端应用中，使用Supabase客户端上传文件到相应的存储桶：
+
+```javascript
+// 上传分类图标
+async function uploadCategoryIcon(categoryId, file) {
+  const fileExt = file.name.split('.').pop()
+  const fileName = `${categoryId}.${fileExt}`
+  
+  const { data, error } = await supabase.storage
+    .from('category-icons')
+    .upload(fileName, file, { upsert: true })
+    
+  return { data, error }
+}
+
+// 上传工具logo
+async function uploadToolLogo(toolId, file) {
+  const fileExt = file.name.split('.').pop()
+  const fileName = `${toolId}.${fileExt}`
+  
+  const { data, error } = await supabase.storage
+    .from('tool-logos')
+    .upload(fileName, file, { upsert: true })
+    
+  return { data, error }
+}
+
+// 上传工具预览图
+async function uploadToolPreview(toolId, file, index = 0) {
+  const fileExt = file.name.split('.').pop()
+  const timestamp = Date.now()
+  const fileName = `${toolId}/${timestamp}_${index}.${fileExt}`
+  
+  const { data, error } = await supabase.storage
+    .from('tool-previews')
+    .upload(fileName, file)
+    
+  return { data, error }
+}
+```
+
+### 获取文件URL
+
+获取存储在存储桶中的文件公共URL：
+
+```javascript
+// 获取分类图标URL
+function getCategoryIconUrl(categoryId, fileExt) {
+  return supabase.storage
+    .from('category-icons')
+    .getPublicUrl(`${categoryId}.${fileExt}`).data.publicUrl
+}
+
+// 获取工具logoURL
+function getToolLogoUrl(toolId, fileExt) {
+  return supabase.storage
+    .from('tool-logos')
+    .getPublicUrl(`${toolId}.${fileExt}`).data.publicUrl
+}
+
+// 获取工具预览图URL列表
+async function getToolPreviewUrls(toolId) {
+  const { data, error } = await supabase.storage
+    .from('tool-previews')
+    .list(toolId, {
+      sortBy: { column: 'name', order: 'asc' },
+    })
+  
+  if (error || !data) return []
+  
+  return data.map(file => supabase.storage
+    .from('tool-previews')
+    .getPublicUrl(`${toolId}/${file.name}`).data.publicUrl)
+}
+```
+
+## 数据库与存储的集成
+
+更新数据库表结构，添加对文件引用的支持：
+
+```sql
+-- 更新分类表，添加icon_path字段
+ALTER TABLE categories 
+ADD COLUMN icon_path VARCHAR(255);
+
+-- 更新AI工具表，添加logo_path字段
+ALTER TABLE ai_tools
+ADD COLUMN logo_path VARCHAR(255);
+
+-- 创建工具预览图表
+CREATE TABLE tool_previews (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    tool_id UUID NOT NULL REFERENCES ai_tools(id) ON DELETE CASCADE,
+    preview_path VARCHAR(255) NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_tool_previews_tool_id ON tool_previews(tool_id);
+```
+
+## 维护与监控
+
+为了确保存储桶的有效管理：
+
+1. 定期清理未被引用的文件
+2. 监控存储使用量
+3. 设置基于使用情况的警报
+4. 考虑实施文件缓存策略以提高性能
+
+## 备注
+
+1. 在实际部署中，根据应用需求调整文件大小限制
+2. 考虑实施图片处理逻辑（如调整大小和压缩）以优化存储和加载性能
+3. 定期备份重要文件
+4. 对于高流量场景，考虑使用CDN进一步优化全球访问速度
